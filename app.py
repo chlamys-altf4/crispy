@@ -28,9 +28,6 @@ z_threshold = st.sidebar.slider(
 )
 
 # -----------------------------------------------------------
-# 2. 데이터 수집 (API 인증 적용)
-# -----------------------------------------------------------
-# -----------------------------------------------------------
 # 2. 데이터 수집 (최신 OAuth2 인증 적용)
 # -----------------------------------------------------------
 @st.cache_data(ttl=10)
@@ -38,7 +35,6 @@ def get_flight_data():
     client_id = "chlamys-api-client"
     client_secret = "r0CFXJ7bhucYiqrDp2ct4zyugkTp0QbT"
     
-    # [1단계] OpenSky 인증 서버에 접속하여 '출입증(Access Token)' 발급받기
     token_url = "https://auth.opensky-network.org/auth/realms/opensky-network/protocol/openid-connect/token"
     token_data = {
         "grant_type": "client_credentials",
@@ -47,16 +43,16 @@ def get_flight_data():
     }
     
     try:
+        # [1단계] 토큰 발급
         token_response = requests.post(token_url, data=token_data, timeout=10)
         
-        # 만약 인증 정보가 틀렸거나 문제가 있다면 앱 화면에 상세 에러를 띄웁니다.
         if token_response.status_code != 200:
             st.error(f"🔑 API 인증 실패: {token_response.text}")
             return []
             
         access_token = token_response.json().get("access_token")
         
-        # [2단계] 발급받은 출입증(Bearer Token)을 달고 한반도 비행기 데이터 요청하기
+        # [2단계] 데이터 요청
         url = "https://opensky-network.org/api/states/all"
         params = {"lamin": 33.0, "lamax": 39.0, "lomin": 124.0, "lomax": 132.0}
         headers = {
@@ -77,6 +73,9 @@ def get_flight_data():
     except Exception as e:
         st.error(f"🚨 예상치 못한 오류 발생: {e}")
         return []
+
+# 🔥 [핵심 수정 부분] 실수로 지워졌던 변수 할당 코드를 다시 넣었습니다.
+raw_data = get_flight_data()
 
 # -----------------------------------------------------------
 # 3. 데이터 전처리 및 Z-score 계산
