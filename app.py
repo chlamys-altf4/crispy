@@ -30,35 +30,53 @@ z_threshold = st.sidebar.slider(
 # -----------------------------------------------------------
 # 2. 데이터 수집 (API 인증 적용)
 # -----------------------------------------------------------
+# -----------------------------------------------------------
+# 2. 데이터 수집 (최신 OAuth2 인증 적용)
+# -----------------------------------------------------------
 @st.cache_data(ttl=10)
 def get_flight_data():
-    url = "https://opensky-network.org/api/states/all"
-    params = {"lamin": 33.0, "lamax": 39.0, "lomin": 124.0, "lomax": 132.0}
-    
-    # 🔑 알려주신 API 자격 증명
     client_id = "chlamys-api-client"
     client_secret = "r0CFXJ7bhucYiqrDp2ct4zyugkTp0QbT"
     
+    # [1단계] OpenSky 인증 서버에 접속하여 '출입증(Access Token)' 발급받기
+    token_url = "https://auth.opensky-network.org/auth/realms/opensky-network/protocol/openid-connect/token"
+    token_data = {
+        "grant_type": "client_credentials",
+        "client_id": client_id,
+        "client_secret": client_secret
+    }
+    
     try:
-        # 인증 정보를 auth=(아이디, 비밀번호) 튜플 형태로 전달합니다.
-        response = requests.get(
-            url, 
-            params=params, 
-            auth=(client_id, client_secret), 
-            timeout=10
-        )
+        token_response = requests.post(token_url, data=token_data, timeout=10)
+        
+        # 만약 인증 정보가 틀렸거나 문제가 있다면 앱 화면에 상세 에러를 띄웁니다.
+        if token_response.status_code != 200:
+            st.error(f"🔑 API 인증 실패: {token_response.text}")
+            return []
+            
+        access_token = token_response.json().get("access_token")
+        
+        # [2단계] 발급받은 출입증(Bearer Token)을 달고 한반도 비행기 데이터 요청하기
+        url = "https://opensky-network.org/api/states/all"
+        params = {"lamin": 33.0, "lamax": 39.0, "lomin": 124.0, "lomax": 132.0}
+        headers = {
+            "Authorization": f"Bearer {access_token}"
+        }
+        
+        response = requests.get(url, params=params, headers=headers, timeout=10)
         
         if response.status_code != 200:
+            st.error(f"📡 데이터 통신 오류: {response.status_code}")
             return []
             
         data = response.json()
         if data is not None and data.get("states") is not None:
             return data["states"]
         return []
+        
     except Exception as e:
+        st.error(f"🚨 예상치 못한 오류 발생: {e}")
         return []
-
-raw_data = get_flight_data()
 
 # -----------------------------------------------------------
 # 3. 데이터 전처리 및 Z-score 계산
