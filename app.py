@@ -1,6 +1,6 @@
 # vibe coding 할것
 
-%%writefile app.py
+
 
 import streamlit as st
 import pandas as pd
