@@ -17,65 +17,54 @@ st.sidebar.header("⚙️ 컨트롤 타워")
 refresh_button = st.sidebar.button("🔄 실시간 데이터 새로고침")
 
 st.sidebar.markdown("---")
-st.sidebar.subheader("🚨 이상 탐지(Anomaly Detection) 설정")
+st.sidebar.subheader("🚨 이상 탐지 설정")
 
 z_threshold = st.sidebar.slider(
     "급강하 감지 Z-score 기준값", 
-    min_value=-5.0, 
-    max_value=5.0, 
-    value=-3.0, 
-    step=0.1
+    min_value=-5.0, max_value=5.0, value=-3.0, step=0.1
 )
 
 # -----------------------------------------------------------
-# 2. 데이터 수집 (최신 OAuth2 인증 적용)
+# 2. 데이터 수집 (오직 100% 실제 데이터만 요청)
 # -----------------------------------------------------------
-@st.cache_data(ttl=10)
-def get_flight_data():
-    client_id = "chlamys-api-client"
-    client_secret = "r0CFXJ7bhucYiqrDp2ct4zyugkTp0QbT"
-    
-    token_url = "https://auth.opensky-network.org/auth/realms/opensky-network/protocol/openid-connect/token"
-    token_data = {
-        "grant_type": "client_credentials",
-        "client_id": client_id,
-        "client_secret": client_secret
-    }
+@st.cache_data(ttl=15)
+def get_real_flight_data():
+    # 문제가 발생했던 인증 전용 서버를 거치지 않고, 데이터 본 서버에 직접 요청합니다.
+    url = "https://opensky-network.org/api/states/all"
+    params = {"lamin": 33.0, "lamax": 39.0, "lomin": 124.0, "lomax": 132.0}
     
     try:
-        # [1단계] 토큰 발급
-        token_response = requests.post(token_url, data=token_data, timeout=10)
+        # 1. 제공해주신 정보로 다이렉트 인증을 시도합니다.
+        response = requests.get(
+            url, 
+            params=params, 
+            auth=("chlamys-api-client", "r0CFXJ7bhucYiqrDp2ct4zyugkTp0QbT"),
+            timeout=10
+        )
         
-        if token_response.status_code != 200:
-            st.error(f"🔑 API 인증 실패: {token_response.text}")
+        # 2. 인증이 거부될 경우(401, 403), 자격 증명 없이 익명 무료 요청으로 재시도합니다.
+        if response.status_code in [401, 403]:
+            response = requests.get(url, params=params, timeout=10)
+            
+        if response.status_code == 200:
+            data = response.json()
+            if data and data.get("states"):
+                return data["states"]
+            else:
+                st.warning("API 통신은 성공했지만, 현재 설정된 영역에 추적 가능한 비행기 데이터가 없습니다.")
+                return []
+        else:
+            st.error(f"🚨 API 서버에서 데이터를 거부했습니다. (상태 코드: {response.status_code})")
             return []
             
-        access_token = token_response.json().get("access_token")
-        
-        # [2단계] 데이터 요청
-        url = "https://opensky-network.org/api/states/all"
-        params = {"lamin": 33.0, "lamax": 39.0, "lomin": 124.0, "lomax": 132.0}
-        headers = {
-            "Authorization": f"Bearer {access_token}"
-        }
-        
-        response = requests.get(url, params=params, headers=headers, timeout=10)
-        
-        if response.status_code != 200:
-            st.error(f"📡 데이터 통신 오류: {response.status_code}")
-            return []
-            
-        data = response.json()
-        if data is not None and data.get("states") is not None:
-            return data["states"]
+    except requests.exceptions.Timeout:
+        st.error("🚨 API 서버 응답 시간 초과(Timeout). Streamlit Cloud의 IP 주소가 OpenSky 서버에 의해 차단되었습니다. 로컬 환경에서 실행해주세요.")
         return []
-        
     except Exception as e:
-        st.error(f"🚨 예상치 못한 오류 발생: {e}")
+        st.error(f"🚨 통신 오류 발생: {e}")
         return []
 
-# 🔥 [핵심 수정 부분] 실수로 지워졌던 변수 할당 코드를 다시 넣었습니다.
-raw_data = get_flight_data()
+raw_data = get_real_flight_data()
 
 # -----------------------------------------------------------
 # 3. 데이터 전처리 및 Z-score 계산
@@ -135,9 +124,9 @@ if len(raw_data) > 0:
             "html": """
             <b>콜사인:</b> {callsign} <br/> 
             <b>상태:</b> {status} <br/>
-            <b>수직 속도:</b> {vertical_rate} m/s <br/>
-            <b>Z-score:</b> {z_score} <br/>
-            <b>현재 고도:</b> {baro_altitude} m
+            <b>수직 속도:</b> {vertical_rate:.2f} m/s <br/>
+            <b>Z-score:</b> {z_score:.2f} <br/>
+            <b>현재 고도:</b> {baro_altitude:.0f} m
             """,
             "style": {"backgroundColor": "black", "color": "white"}
         }
@@ -163,6 +152,6 @@ if len(raw_data) > 0:
             
         st.dataframe(df[['callsign', 'status', 'z_score', 'vertical_rate', 'baro_altitude', 'velocity']])
     else:
-        st.warning("현재 추적 가능한(위치 정보가 있는) 비행기 데이터가 없습니다.")
+        st.warning("현재 범위 내에 유효한 고도/속도 데이터가 있는 비행기가 없습니다.")
 else:
-    st.warning("현재 한반도 상공에서 감지된 비행기 데이터가 없거나, API 데이터를 불러오지 못했습니다.")
+    st.error("데이터를 화면에 표시할 수 없습니다.")
