@@ -1,5 +1,4 @@
 # vibe coding 할것
-!pip install streamlit -q
 
 %%writefile app.py
 
